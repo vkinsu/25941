@@ -13,7 +13,17 @@ void erase_char(int *length) {
     }
 }
 
-int main(void) {
+int main(int argc, char *argv[]) {
+    if (argc == 2 && strcmp(argv[1], "--help") == 0) {
+        printf("Backspace - Delete last character (ERASE)\n");
+        printf("Ctrl+U    - Clear current line (KILL)\n");
+        printf("Ctrl+W    - Delete last word\n");
+        printf("Ctrl+D    - Exit on empty line\n");
+        printf("Other control keys and arrows - Beep\n");
+        printf("Line width: 40 characters, automatic word wrap\n");
+        return 0;
+    }
+
     struct termios old, mode;
 
     if (tcgetattr(STDIN_FILENO, &old) == -1) {
@@ -22,7 +32,7 @@ int main(void) {
     }
 
     mode = old;
-    mode.c_lflag &= ~(ICANON | ECHO | ISIG | IEXTEN);
+    mode.c_lflag &= ~(ICANON | ECHO | ECHONL | ISIG | IEXTEN);
     mode.c_iflag &= ~IXON;
     mode.c_cc[VMIN] = 1;
     mode.c_cc[VTIME] = 0;
@@ -34,16 +44,45 @@ int main(void) {
 
     char line[WIDTH];
     int length = 0;
+    int escape = 0;
     unsigned char c;
     ssize_t n;
 
     while ((n = read(STDIN_FILENO, &c, 1)) > 0) {
+        if (escape == 1) {
+            escape = 0;
+
+            if (c == '[' || c == 'O') {
+                escape = 2;
+                continue;
+            }
+        } else if (escape == 2) {
+            if (c >= 0x20 && c <= 0x3f) {
+                continue;
+            }
+
+            escape = 0;
+
+            if (c >= 0x40 && c <= 0x7e) {
+                continue;
+            }
+        }
+
+        if (c == 27) {
+            escape = 1;
+            putchar('\a');
+            fflush(stdout);
+            continue;
+        }
+
         if (c == old.c_cc[VERASE]) {
             erase_char(&length);
+
         } else if (c == old.c_cc[VKILL]) {
             while (length > 0) {
                 erase_char(&length);
             }
+
         } else if (c == 23) {
             while (length > 0 && line[length - 1] == ' ') {
                 erase_char(&length);
@@ -52,10 +91,13 @@ int main(void) {
             while (length > 0 && line[length - 1] != ' ') {
                 erase_char(&length);
             }
+
         } else if (c == 4 && length == 0) {
             break;
+
         } else if (!isprint(c)) {
             putchar('\a');
+
         } else {
             if (length == WIDTH) {
                 int start = length;
