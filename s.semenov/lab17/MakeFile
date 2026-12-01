@@ -1,0 +1,2 @@
+gcc -o editor main.c
+./editor

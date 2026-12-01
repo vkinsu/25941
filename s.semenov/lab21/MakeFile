@@ -1,0 +1,5 @@
+gcc -o squeaker main.c
+./squeaker
+
+# Ctrl + C - beep
+# Ctrl + \ - stop + count
