@@ -1,0 +1,2 @@
+gcc main.c -o program_process
+./program_process
