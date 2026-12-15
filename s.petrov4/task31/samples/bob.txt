@@ -1,0 +1,2 @@
+Bob sends his file.
+Second parallel message.
