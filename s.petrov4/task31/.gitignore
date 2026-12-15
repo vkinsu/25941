@@ -1,0 +1,9 @@
+/server
+/client
+/journal.log
+/fd
+*.sock
+*.swp
+*.swo
+*.new
+*.before-*

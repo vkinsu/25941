@@ -1,0 +1,5 @@
+Hello from Parent!
+Unix pipes connect Processes.
+The Child Changes letter Case.
+Numbers 123 and punctuation stay.
+Five lines travel through one Pipe.
