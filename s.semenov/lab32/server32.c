@@ -1,8 +1,7 @@
 /* server32.c — Unix domain socket, много клиентов в одном процессе
  * через SIGPOLL (асинхронный I/O). Без poll/select, без fork, без потоков.
  *
- * Сборка (Solaris):  gcc -Wall -Wextra -std=gnu11 -D__EXTENSIONS__ \
- *                        -o server32 server32.c -lsocket -lnsl
+ * Сборка (Solaris):  gcc -Wall -Wextra -std=gnu11 -D__EXTENSIONS__ -o server32 server32.c -lsocket -lnsl
  * Запуск:  ./server32
  * Стоп:    Ctrl+C / kill -TERM <pid>  (печатается статистика) */
 

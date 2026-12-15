@@ -4,6 +4,7 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/time.h>
 
 #define SOCK_PATH "/tmp/upper30.sock"
 
@@ -25,7 +26,19 @@ int main(void) {
         "MiXeD CaSe Text 123\n"
         "abcdefghij\n";
 
+    struct timeval start, end;
+    gettimeofday(&start, NULL);
+
     if (write(s, msg, strlen(msg)) == -1) { perror("write"); return 1; }
     close(s);
+
+    gettimeofday(&end, NULL);
+
+    long seconds = end.tv_sec - start.tv_sec;
+    long microseconds = end.tv_usec - start.tv_usec;
+    double elapsed = seconds + microseconds / 1e6;
+
+    printf("Клиент: Время отправки данных: %.6f сек.\n", elapsed);
+    
     return 0;
 }
