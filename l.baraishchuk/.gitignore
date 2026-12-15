@@ -1,0 +1,9 @@
+*
+!*/
+!.gitignore
+!*.c
+!*.h
+!*.txt
+!*.md
+!Makefile
+!/3/file
