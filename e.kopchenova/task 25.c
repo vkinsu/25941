@@ -6,11 +6,11 @@
 
 int main(void){
     int p[2]; 
-    if (pipe(p) < 0){ //канал передачи
+    if (pipe(p) < 0){ 
         perror("pipe");
         return 1;
     }
-    pid_t pid=fork(); //читатель канала
+    pid_t pid=fork(); 
     if (pid < 0){
         perror("fork");
         return 1;
@@ -21,7 +21,7 @@ int main(void){
         ssize_t n;
         while ((n=read(p[0], buf, sizeof buf)) > 0){
             for (ssize_t i=0; i < n; i++){
-                putchar(toupper(buf[i])); //выводим текст
+                putchar(toupper(buf[i])); 
             }
         }
         close(p[0]); 

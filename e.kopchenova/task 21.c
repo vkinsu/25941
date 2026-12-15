@@ -3,10 +3,10 @@
 #include <signal.h>
 
 int main(void){ 
-    sigset_t set; //набор ожидаемых сигналов
+    sigset_t set; 
     sigemptyset(&set);
     sigaddset(&set, SIGINT);
-    sigaddset(&set, SIGQUIT); //
+    sigaddset(&set, SIGQUIT); 
     if (sigprocmask(SIG_BLOCK, &set, NULL) < 0){
         return 1;
     }
