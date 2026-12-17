@@ -3,125 +3,125 @@
 #include <string.h>
 #include <unistd.h>
 #include <ctype.h>
+#include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/select.h>
+#include <errno.h>
 
-#define SOCKET_PATH "/tmp/upper_socket2"
-#define MAX_CLIENTS 10
+#define SOCKET_PATH "/tmp/upper_socket_a_braun_25941"
 #define BUFFER_SIZE 1024
 
-int main()
-{
-    int server_fd;
-    int clients[MAX_CLIENTS];          
-    int max_fd;    
-    struct sockaddr_un addr;
-    fd_set read_fds;
+int main(void) {
+    int listen_fd, client_fd, max_fd, activity, i, valread;
+    fd_set readfds;
     char buffer[BUFFER_SIZE];
-    ssize_t bytes_read;
-    for (int i = 0; i < MAX_CLIENTS; i++) clients[i] = -1;
-    server_fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (server_fd == -1) {
+    struct sockaddr_un server_addr, client_addr;
+    socklen_t client_len = sizeof(client_addr);
+    int clients[FD_SETSIZE];
+    int num_clients = 0;
+
+    if ((listen_fd = socket(AF_UNIX, SOCK_STREAM, 0)) == -1) {
         perror("socket");
-        exit(1);
+        exit(EXIT_FAILURE);
     }
+
+    memset(&server_addr, 0, sizeof(server_addr));
+    server_addr.sun_family = AF_UNIX;
+    strncpy(server_addr.sun_path, SOCKET_PATH, sizeof(server_addr.sun_path) - 1);
     unlink(SOCKET_PATH);
-    memset(&addr, 0, sizeof(addr));
-    addr.sun_family = AF_UNIX;
-    strncpy(addr.sun_path, SOCKET_PATH, sizeof(addr.sun_path) - 1);
-    if (bind(server_fd, (struct sockaddr *)&addr, sizeof(addr)) == -1) {
+
+    if (bind(listen_fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) == -1) {
         perror("bind");
-        close(server_fd);
-        exit(1);
+        close(listen_fd);
+        exit(EXIT_FAILURE);
     }
-    if (listen(server_fd, 5) == -1) {
+
+    if (listen(listen_fd, 5) == -1) {
         perror("listen");
-        close(server_fd);
-        exit(1);
+        close(listen_fd);
+        exit(EXIT_FAILURE);
     }
-    printf("Сервер слушает %s \n", SOCKET_PATH);
-    printf("Для остановки нажмите Ctrl+C.\n");
-    fflush(stdout);                         
-    max_fd = server_fd;
-    while (1) 
-    {
-        FD_ZERO(&read_fds);
-        FD_SET(server_fd, &read_fds);
-        for (int i = 0; i < MAX_CLIENTS; i++) 
-        {
-            if (clients[i] != -1) FD_SET(clients[i], &read_fds);
+
+    printf("Сервер запущен. Ожидание клиентов...\n");
+    fflush(stdout);
+
+    for (i = 0; i < FD_SETSIZE; i++) {
+        clients[i] = -1;
+    }
+
+    while (1) {
+        FD_ZERO(&readfds);
+        FD_SET(listen_fd, &readfds);
+        max_fd = listen_fd;
+
+        for (i = 0; i < num_clients; i++) {
+            if (clients[i] != -1) {
+                FD_SET(clients[i], &readfds);
+                if (clients[i] > max_fd) {
+                    max_fd = clients[i];
+                }
+            }
         }
-        if (select(max_fd + 1, &read_fds, NULL, NULL, NULL) == -1) 
-        {
+
+        activity = select(max_fd + 1, &readfds, NULL, NULL, NULL);
+        if (activity < 0 && errno != EINTR) {
             perror("select");
             break;
         }
-        if (FD_ISSET(server_fd, &read_fds)) 
-        {
-            int client_fd = accept(server_fd, NULL, NULL);
-            if (client_fd == -1) perror("accept");
-            else 
-            {
-                int slot_found = 0;         
-                for (int i = 0; i < MAX_CLIENTS; i++) 
-                {
-                    if (clients[i] == -1) 
-                    {
-                        clients[i] = client_fd;
-                        if (client_fd > max_fd) max_fd = client_fd;
-                        slot_found = 1;     
-                        printf("Новый клиент подключён (fd=%d)\n", client_fd); 
-                        fflush(stdout);      
-                        break;
+
+        if (FD_ISSET(listen_fd, &readfds)) {
+            if ((client_fd = accept(listen_fd, (struct sockaddr *)&client_addr, &client_len)) == -1) {
+                perror("accept");
+                continue;
+            }
+            printf("--- Новый клиент подключён (fd=%d) ---\n", client_fd);
+            fflush(stdout);
+
+            int added = 0;
+            for (i = 0; i < FD_SETSIZE; i++) {
+                if (clients[i] == -1) {
+                    clients[i] = client_fd;
+                    if (i >= num_clients) num_clients = i + 1;
+                    added = 1;
+                    break;
+                }
+            }
+            if (!added) {
+                fprintf(stderr, "Слишком много клиентов\n");
+                close(client_fd);
+            }
+        }
+
+        for (i = 0; i < num_clients; i++) {
+            int fd = clients[i];
+            if (fd == -1) continue;
+
+            if (FD_ISSET(fd, &readfds)) {
+                memset(buffer, 0, BUFFER_SIZE);
+                valread = read(fd, buffer, BUFFER_SIZE - 1);
+                if (valread <= 0) {
+                    if (valread == 0) {
+                        printf("\n--- Клиент (fd=%d) отключён ---\n", fd);
+                        fflush(stdout);
+                    } else {
+                        perror("read");
                     }
-                }
-                if (!slot_found)           
-                {
-                    printf("Слишком много клиентов, отклоняем fd=%d\n", client_fd);
-                    fflush(stdout);         
-                    close(client_fd);
+                    close(fd);
+                    clients[i] = -1;
+                } else {
+                    buffer[valread] = '\0';
+                    for (int j = 0; j < valread; j++) {
+                        buffer[j] = toupper((unsigned char)buffer[j]);
+                    }
+                    printf("%s", buffer);
+                    fflush(stdout);
                 }
             }
         }
-        for (int i = 0; i < MAX_CLIENTS; i++) 
-        {
-            if (clients[i] == -1) continue;
-            if (!FD_ISSET(clients[i], &read_fds)) continue;
-            bytes_read = read(clients[i], buffer, sizeof(buffer));
-            if (bytes_read > 0) 
-            {
-                for (ssize_t j = 0; j < bytes_read; j++)
-                    buffer[j] = toupper((unsigned char)buffer[j]);
-                printf("Текст от клиента fd=%d: ", clients[i]);
-                fwrite(buffer, 1, bytes_read, stdout);
-                fflush(stdout);   
-            } 
-            else if (bytes_read == 0) 
-            {
-                printf("Клиент fd=%d отключился\n", clients[i]);
-                fflush(stdout);              
-                close(clients[i]);
-                clients[i] = -1;
-            } 
-            else {
-                perror("read");
-                close(clients[i]);
-                clients[i] = -1;
-            }
-        }
-        max_fd = server_fd;
-        for (int i = 0; i < MAX_CLIENTS; i++) 
-        {
-            if (clients[i] > max_fd) max_fd = clients[i];
-        }
     }
-    printf("\nЗавершение работы.\n");
-    for (int i = 0; i < MAX_CLIENTS; i++) 
-    {
-        if (clients[i] != -1) close(clients[i]);
-    }
-    close(server_fd);
+
+    close(listen_fd);
     unlink(SOCKET_PATH);
     return 0;
 }
