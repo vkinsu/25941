@@ -1,0 +1,3 @@
+all:
+ gcc -o lab18 lab18.c
+ ./lab18 xoy.txt

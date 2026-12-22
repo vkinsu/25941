@@ -1,0 +1,4 @@
+all:  
+  gcc -Wall -Wextra -O2 -o server server.c -lsocket -lnsl
+  gcc -Wall -Wextra -O2 -o client client.c -lsocket -lnsl
+  ./server

@@ -1,0 +1,4 @@
+all:
+  gcc -Wall -Wextra -Wpedantic -g lab10.c -o lab10
+  ./lab10 cat Xoy.txt
+
