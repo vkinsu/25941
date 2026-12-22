@@ -1,5 +1,4 @@
-[1-7]/main
 *.o
-*.exe
-*.swp
-*~
+*/main
+*/client
+*/server
