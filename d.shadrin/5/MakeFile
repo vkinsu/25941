@@ -1,3 +1,0 @@
-all:
- gcc -Wall -Wextra -Wpedantic -g lab5.c -o lab5
- ./lab5

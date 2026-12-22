@@ -1,3 +1,0 @@
-all:
-	gcc res1.c -o task1
-
