@@ -3,7 +3,6 @@
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/wait.h>
-#include <ctype.h>
 #include <errno.h>
 
 #define MAX_LENGTH_TEXT 40
@@ -28,6 +27,34 @@ int write_all(int fd, const char *buffer, size_t length) {
     }
 
     return 0;
+}
+
+// Преобразуем ASCII-буквы и печатаем управляющие байты как ^X.
+// Это не позволяет введённым escape-последовательностям управлять терминалом.
+int uppercase_and_write(int fd, const char *input, size_t length) {
+    char output[MAX_LENGTH_TEXT * 2];
+    size_t i;
+    size_t outputLength = 0;
+
+    for (i = 0; i < length; i++) {
+        unsigned char ch = (unsigned char)input[i];
+
+        if (ch == '\n') {
+            output[outputLength++] = '\n';
+        } else if (ch < 0x20) {
+            output[outputLength++] = '^';
+            output[outputLength++] = (char)(ch + '@');
+        } else if (ch == 0x7f) {
+            output[outputLength++] = '^';
+            output[outputLength++] = '?';
+        } else {
+            if (ch >= 'a' && ch <= 'z')
+                ch = (unsigned char)(ch - ('a' - 'A'));
+            output[outputLength++] = (char)ch;
+        }
+    }
+
+    return write_all(fd, output, outputLength);
 }
 
 int main(void) {
@@ -62,14 +89,10 @@ int main(void) {
             while ((bytesRead = read(fd[0], text,
                                      sizeof(text))) > 0) {
 
-                // Переводим символы в верхний регистр
-                for (ssize_t i = 0; i < bytesRead; i++) {
-                    text[i] = toupper((unsigned char)text[i]);
-                }
-
-                // Выводим преобразованный текст
-                if (write_all(STDOUT_FILENO, text,
-                              bytesRead) == -1) {
+                // Буквы переводим в верхний регистр, управляющие байты
+                // выводим в безопасном для терминала виде.
+                if (uppercase_and_write(STDOUT_FILENO, text,
+                                        (size_t)bytesRead) == -1) {
                     perror("write");
                     close(fd[0]);
                     return 3;
