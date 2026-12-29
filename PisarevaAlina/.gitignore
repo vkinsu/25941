@@ -12,3 +12,23 @@ task_*/*
 !task_*/*.md
 !task_*/Makefile
 !task_*/.gitignore
+
+# Бинарники (скомпилированные файлы без расширения)
+task_9/task_9
+task_10/task_10
+task_17/task_17
+task_18/task_18
+task_21/task_21
+task_25/task_25
+task_30/server
+task_30/client
+task_31/server
+task_31/client
+task_32/server
+task_32/client
+
+# Разрешить текстовые input-файлы без расширения
+!task_31/input1
+!task_31/input2
+!task_32/input1
+!task_32/input2
