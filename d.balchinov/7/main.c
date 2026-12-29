@@ -5,16 +5,18 @@
 #include <signal.h>
 #include <unistd.h>
 #include <fcntl.h>
-
-#define B 100
+#include <sys/mman.h>
+#include <sys/stat.h>
 
 int descript;
 char filename[PATH_MAX] = "poem";
 
+char *file_data = "";
+size_t file_size = 0;
+
 typedef struct line_t {
     int size;
     int shift;
-    char *data;
 } line_t;
 
 typedef struct lines_t {
@@ -22,107 +24,178 @@ typedef struct lines_t {
     int size;
 } lines_t;
 
-void handler() {
-    char buf[B + 1];
-    int size;
+void handler(int signo) {
+    (void)signo;
 
-    lseek(descript, 0, SEEK_SET);
-    fputc('\n', stdout);
-    while((size = read(descript, buf, B)) > 0) {
-        buf[size] = '\0';
-        printf("%s", buf);
+    write(STDOUT_FILENO, "\n", 1);
+
+    size_t written = 0;
+    while (written < file_size) {
+        ssize_t result = write(
+            STDOUT_FILENO,
+            file_data + written,
+            file_size - written
+        );
+
+        if (result <= 0)
+            break;
+
+        written += result;
     }
 
-    exit(0);
+    _exit(0);
 }
 
-lines_t * init_lines() {
-    char buf[B + 1];
+lines_t *init_lines() {
     lines_t *lines;
-    int read_size;
     int line_num;
     int lines_count;
 
-    lseek(descript, 0, SEEK_SET);
     lines_count = 1;
-    while((read_size = read(descript, buf, B)) > 0) {
-        for (int i = 0; i < read_size; i++)
-            lines_count += buf[i] == '\n';
-    }
+
+    for (size_t i = 0; i < file_size; i++)
+        lines_count += file_data[i] == '\n';
+
     lines = malloc(sizeof(lines_t));
+    if (lines == NULL)
+        return NULL;
+
     lines->size = lines_count;
     lines->lines_data = malloc(lines_count * sizeof(line_t));
 
-    lseek(descript, 0, SEEK_SET);
+    if (lines->lines_data == NULL) {
+        free(lines);
+        return NULL;
+    }
+
     lines->lines_data[0].shift = 0;
     lines->lines_data[0].size = 0;
 
     line_num = 0;
     int shift = 0;
-    while((read_size = read(descript, buf, B)) > 0) {
-        for (int i = 0; i < read_size; i++) {
-            if ((buf[i] == '\n') || (((buf[i] != '\n' && (i == read_size -1)) && (line_num == lines->size - 1)))) {
-                lines->lines_data[line_num].size = shift - lines->lines_data[line_num].shift;
-                lines->lines_data[line_num].data = malloc(lines->lines_data[line_num].size + 1);
-                lines->lines_data[line_num].data[lines->lines_data[line_num].size] = '\0';
-                line_num++;
-                if (line_num < lines->size) {
-                    lines->lines_data[line_num].shift = shift + 1;
-                    lines->lines_data[line_num].size = 0;
-                }
+
+    for (size_t i = 0; i < file_size; i++) {
+        if (file_data[i] == '\n') {
+            lines->lines_data[line_num].size =
+                shift - lines->lines_data[line_num].shift;
+
+            line_num++;
+
+            if (line_num < lines->size) {
+                lines->lines_data[line_num].shift = shift + 1;
+                lines->lines_data[line_num].size = 0;
             }
-            shift++;
         }
+
+        shift++;
     }
 
-    if (lines->lines_data[line_num].size == 0)
-        lines->lines_data[line_num].data = calloc(1, sizeof(char));
-
-    lseek(descript, 0, SEEK_SET);
-    line_num = 0;
-    int line_len = 0;
-    while((read_size = read(descript, buf, B)) > 0) {
-        for (int i = 0; i < read_size; i++) {
-            if (buf[i] == '\n') {
-                line_len = -1;
-                line_num++;
-            } else
-                lines->lines_data[line_num].data[line_len] = buf[i];
-            line_len++;
-        }
+    if (line_num < lines->size) {
+        lines->lines_data[line_num].size =
+            shift - lines->lines_data[line_num].shift;
     }
+
     return lines;
 }
 
 void print_table(lines_t *lines) {
     printf("     shift       size\n");
+
     for (int i = 0; i < lines->size; i++)
-        printf("%10d %10d\n", lines->lines_data[i].shift, lines->lines_data[i].size);
+        printf("%10d %10d\n",
+               lines->lines_data[i].shift,
+               lines->lines_data[i].size);
 }
 
 void print_line(lines_t *lines, int num) {
-    puts(lines->lines_data[num].data);
-    return;
+    if (num < 0 || num >= lines->size)
+        return;
+
+    line_t *line = &lines->lines_data[num];
+
+    fwrite(file_data + line->shift, 1, line->size, stdout);
+    fputc('\n', stdout);
 }
 
 int main(int argc, char *argv[]) {
     lines_t *lines;
-    
-    if (argc > 1) {
-        memcpy(filename, argv[1], strlen(argv[1]));
-        filename[strlen(argv[1])] = '\0';
-    }
+
+    if (argc > 1)
+        snprintf(filename, sizeof(filename), "%s", argv[1]);
+
     descript = open(filename, O_RDONLY);
+
+    if (descript == -1) {
+        perror("open");
+        return 1;
+    }
+
+    struct stat st;
+
+    if (fstat(descript, &st) == -1) {
+        perror("fstat");
+        close(descript);
+        return 1;
+    }
+
+    if (st.st_size < 0 || st.st_size > INT_MAX - 1) {
+        fprintf(stderr, "File is too large\n");
+        close(descript);
+        return 1;
+    }
+
+    file_size = (size_t)st.st_size;
+
+    void *mapping = MAP_FAILED;
+
+    if (file_size > 0) {
+        mapping = mmap(
+            NULL,
+            file_size,
+            PROT_READ,
+            MAP_PRIVATE,
+            descript,
+            0
+        );
+
+        if (mapping == MAP_FAILED) {
+            perror("mmap");
+            close(descript);
+            return 1;
+        }
+
+        file_data = mapping;
+    }
+
+    close(descript);
+
     lines = init_lines();
+
+    if (lines == NULL) {
+        perror("malloc");
+
+        if (mapping != MAP_FAILED)
+            munmap(mapping, file_size);
+
+        return 1;
+    }
+
     signal(SIGALRM, handler);
+
     printf("> ");
+    fflush(stdout);
+
     alarm(5);
+
     int scan_res;
-    int buf;
+    int buf = -1;
+
     scan_res = scanf("%d", &buf);
     alarm(0);
-    while ((buf != 0 && (scan_res == 1))) {
+
+    while ((buf != 0 && scan_res == 1)) {
         print_line(lines, buf - 1);
+
         printf("> ");
         scan_res = scanf("%d", &buf);
     }
@@ -132,5 +205,12 @@ int main(int argc, char *argv[]) {
 
     if (scan_res == 0)
         puts("Not A Number!");
+
+    free(lines->lines_data);
+    free(lines);
+
+    if (mapping != MAP_FAILED)
+        munmap(mapping, file_size);
+
     return 0;
 }
